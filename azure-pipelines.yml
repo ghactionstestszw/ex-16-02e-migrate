@@ -1,0 +1,65 @@
+trigger:
+  branches:
+    include: [main]
+
+pr:
+  branches:
+    include: [main]
+
+variables:
+  nodeVersion: '24.x'
+
+stages:
+- stage: Build
+  jobs:
+  - job: Test
+    pool:
+      vmImage: ubuntu-latest
+    strategy:
+      matrix:
+        node22:
+          nodeVersion: '22.x'
+        node24:
+          nodeVersion: '24.x'
+    steps:
+    - task: NodeTool@0
+      inputs:
+        versionSpec: $(nodeVersion)
+    - script: npm ci
+      displayName: Install
+    - script: npm run lint
+      displayName: Lint
+    - script: npm test
+      displayName: Test
+
+  - job: Package
+    dependsOn: Test
+    pool:
+      vmImage: ubuntu-latest
+    steps:
+    - task: NodeTool@0
+      inputs:
+        versionSpec: $(nodeVersion)
+    - script: npm ci && npm run build
+      displayName: Build
+    - task: PublishPipelineArtifact@1
+      inputs:
+        targetPath: dist
+        artifact: web
+
+- stage: DeployStaging
+  dependsOn: Build
+  condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+  jobs:
+  - deployment: Deploy
+    environment: staging
+    pool:
+      vmImage: ubuntu-latest
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+          - download: current
+            artifact: web
+          - script: cat $(Pipeline.Workspace)/web/version.json
+            displayName: Fake deploy
